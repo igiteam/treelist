@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Website to README</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body {
+    display: flex; flex-direction: column;
+    font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: #fff; color: #111;
+  }
+  #bar {
+    position: sticky; top: 0; z-index: 10; flex: 0 0 auto;
+    display: flex; gap: 8px; align-items: center;
+    padding: 8px; background: #f5f5f5; border-bottom: 1px solid #ddd;
+    overflow-x: auto; white-space: nowrap;
+  }
+  #bar input {
+    flex: 1 1 480px; min-width: 180px; padding: 6px 8px;
+    font: inherit; border: 1px solid #bbb; border-radius: 4px;
+  }
+  button {
+    flex: 0 0 auto; padding: 6px 12px; font: inherit;
+    border: 1px solid #bbb; border-radius: 4px;
+    background: #fff; color: inherit; cursor: pointer;
+  }
+  button:hover { background: #eee; }
+  button:disabled { opacity: .45; cursor: default; }
+  #status { flex: 0 0 auto; padding: 6px 8px; color: #666; }
+  #status:empty { display: none; }
+  #error {
+    display: none; flex: 0 0 auto; margin: 8px; padding: 10px 14px;
+    background: #ffebe9; border: 1px solid #ff818266; border-radius: 6px;
+    color: #cf222e; white-space: pre-wrap;
+  }
+  #error.show { display: block; }
+  #preview-note {
+    padding: 5px 8px; color: #666; background: #fafafa;
+    border-bottom: 1px solid #ddd; font-size: 11px;
+  }
+  #site { display: block; flex: 1 1 auto; width: 100%; min-height: 0; border: 0; background: #fff; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #0d1117; color: #e6edf3; }
+    #bar, #preview-note { background: #161b22; border-color: #30363d; }
+    #bar input, button { background: #0d1117; color: #e6edf3; border-color: #30363d; }
+    button:hover { background: #30363d; }
+    #status { color: #8b949e; }
+    #error { background: #3d1d1d; border-color: #f85149; color: #ffa198; }
+  }
+  @media (max-width: 500px) {
+    #bar { gap: 6px; padding: 6px; }
+    #bar input { min-width: 150px; }
+    button { padding: 5px 8px; }
+  }
+</style>
+</head>
+<body>
+  <div id="bar">
+    <input id="url" type="text" placeholder="https://example.com" autocomplete="url" spellcheck="false">
+    <button id="load" type="button">Load</button>
+    <button id="save" type="button" disabled>Scrape &amp; Save README.md</button>
+  </div>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div id="error" role="alert"></div>
+  <div id="preview-note">Preview is optional. Some websites block iframe embedding; Firecrawl can still scrape those websites.</div>
+  <iframe id="site" title="Website preview" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+
+<script>
+(() => {
+  "use strict";
+
+  const urlInput = document.getElementById("url");
+  const loadButton = document.getElementById("load");
+  const saveButton = document.getElementById("save");
+  const frame = document.getElementById("site");
+  const status = document.getElementById("status");
+  const error = document.getElementById("error");
+
+  let currentUrl = "";
+
+  function setStatus(message) { status.textContent = message || ""; }
+  function showError(message) {
+    error.textContent = "⚠ " + message;
+    error.classList.add("show");
+  }
+  function clearError() {
+    error.textContent = "";
+    error.classList.remove("show");
+  }
+
+  function normalizeUrl(value) {
+    let valueToParse = value.trim();
+    if (!valueToParse) throw new Error("Enter a website URL first.");
+    if (!/^https?:\/\//i.test(valueToParse)) valueToParse = "https://" + valueToParse;
+    const parsed = new URL(valueToParse);
+    if (!["http:", "https:"].includes(parsed.protocol)) {
+      throw new Error("Only HTTP and HTTPS websites are supported.");
+    }
+    return parsed.href;
+  }
+
+  // Keep the shareable URL in sync with the input without reloading the page.
+  function updateShareUrl(value) {
+    const pageUrl = new URL(window.location.href);
+    const trimmed = value.trim();
+    if (trimmed) pageUrl.searchParams.set("url", trimmed);
+    else pageUrl.searchParams.delete("url");
+    history.replaceState({}, "", pageUrl.pathname + pageUrl.search + pageUrl.hash);
+  }
+
+  urlInput.addEventListener("input", () => updateShareUrl(urlInput.value));
+
+  function loadWebsite() {
+    clearError();
+    let url;
+    try {
+      url = normalizeUrl(urlInput.value);
+    } catch (e) {
+      showError(e.message);
+      return;
+    }
+
+    currentUrl = url;
+    urlInput.value = url;
+    updateShareUrl(url);
+    saveButton.disabled = false;
+    setStatus("Website URL ready. Firecrawl will be used when you save the README.");
+    // This is only a visual preview. Scraping does not depend on iframe access.
+    frame.src = url;
+  }
+
+  loadButton.addEventListener("click", loadWebsite);
+  urlInput.addEventListener("keydown", event => {
+    if (event.key === "Enter") loadWebsite();
+  });
+
+  frame.addEventListener("load", () => {
+    if (currentUrl) {
+      setStatus("Preview request finished. If the site blocks embedding, use Scrape & Save anyway.");
+    }
+  });
+
+  function downloadMarkdown(markdown) {
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = "README.md";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  }
+
+  async function scrapeWithFirecrawl(url) {
+    const response = await fetch("/api/markdown", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url })
+    });
+
+    let result;
+    try {
+      result = await response.json();
+    } catch (_) {
+      throw new Error("The scraping server returned an invalid response. Check that the /api/markdown function is deployed.");
+    }
+
+    if (!response.ok) {
+      throw new Error(result.error || ("Firecrawl request failed (HTTP " + response.status + ")."));
+    }
+    if (!result || typeof result.markdown !== "string" || !result.markdown.trim()) {
+      throw new Error("Firecrawl did not return any Markdown for this website.");
+    }
+    return result.markdown;
+  }
+
+  saveButton.addEventListener("click", async () => {
+    if (!currentUrl) {
+      loadWebsite();
+      if (!currentUrl) return;
+    }
+
+    clearError();
+    saveButton.disabled = true;
+    loadButton.disabled = true;
+    setStatus("Scraping website with Firecrawl…");
+
+    try {
+      const markdown = await scrapeWithFirecrawl(currentUrl);
+      downloadMarkdown(markdown);
+      setStatus("README.md saved · " + markdown.length.toLocaleString() + " characters · source: Firecrawl");
+    } catch (e) {
+      showError(e.message || String(e));
+      setStatus("");
+    } finally {
+      saveButton.disabled = !currentUrl;
+      loadButton.disabled = false;
+    }
+  });
+
+  // Support direct links such as /?url=https%3A%2F%2Fexample.com
+  const initialUrl = new URLSearchParams(window.location.search).get("url");
+  if (initialUrl) {
+    urlInput.value = initialUrl;
+    loadWebsite();
+  }
+})();
+</script>
+</body>
+</html>
