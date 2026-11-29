@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Website to README</title>
+<title>Directory Lister Crawler</title>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
@@ -13,24 +13,32 @@
     font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     background: #fff; color: #111;
   }
-  #bar {
-    position: sticky; top: 0; z-index: 10; flex: 0 0 auto;
-    display: flex; gap: 8px; align-items: center;
+  #bar, #toolbar {
+    flex: 0 0 auto;
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
     padding: 8px; background: #f5f5f5; border-bottom: 1px solid #ddd;
-    overflow-x: auto; white-space: nowrap;
   }
-  #bar input {
-    flex: 1 1 480px; min-width: 180px; padding: 6px 8px;
+  #bar { position: sticky; top: 0; z-index: 10; }
+  #toolbar { display: none; background: #fafafa; }
+  #toolbar.show { display: flex; }
+  input[type="text"] {
+    flex: 1 1 360px; min-width: 180px; padding: 6px 8px;
     font: inherit; border: 1px solid #bbb; border-radius: 4px;
   }
+  input[type="number"] {
+    width: 64px; padding: 6px 6px;
+    font: inherit; border: 1px solid #bbb; border-radius: 4px;
+  }
+  label { display: inline-flex; align-items: center; gap: 4px; color: #555; font-size: 12px; }
   button {
-    flex: 0 0 auto; padding: 6px 12px; font: inherit;
+    flex: 0 0 auto; padding: 6px 10px; font: inherit;
     border: 1px solid #bbb; border-radius: 4px;
     background: #fff; color: inherit; cursor: pointer;
   }
   button:hover { background: #eee; }
   button:disabled { opacity: .45; cursor: default; }
-  #status { flex: 0 0 auto; padding: 6px 8px; color: #666; }
+  button.mini { padding: 1px 6px; font-size: 11px; margin-left: 6px; }
+  #status { flex: 0 0 auto; padding: 6px 10px; color: #666; border-bottom: 1px solid #eee; }
   #status:empty { display: none; }
   #error {
     display: none; flex: 0 0 auto; margin: 8px; padding: 10px 14px;
@@ -38,177 +46,305 @@
     color: #cf222e; white-space: pre-wrap;
   }
   #error.show { display: block; }
-  #preview-note {
-    padding: 5px 8px; color: #666; background: #fafafa;
-    border-bottom: 1px solid #ddd; font-size: 11px;
+  #tree-wrap {
+    flex: 1 1 auto; overflow: auto; padding: 12px 16px;
   }
-  #site { display: block; flex: 1 1 auto; width: 100%; min-height: 0; border: 0; background: #fff; }
+  ul.tree, ul.tree ul {
+    list-style: none; margin: 0; padding-left: 18px;
+    border-left: 1px dashed #ccc;
+  }
+  ul.tree { padding-left: 4px; border-left: none; }
+  li.node { margin: 2px 0; }
+  details > summary {
+    cursor: pointer; user-select: none; list-style: none;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before {
+    content: "▸ "; color: #888; display: inline-block; width: 14px;
+  }
+  details[open] > summary::before { content: "▾ "; }
+  .dir-name { font-weight: 600; }
+  .badge {
+    font-size: 11px; color: #666; margin-left: 6px;
+  }
+  .warn-badge { color: #b54708; font-size: 11px; margin-left: 6px; }
+  .file-row { padding-left: 14px; }
+  .file-row a { color: #0969da; text-decoration: none; }
+  .file-row a:hover { text-decoration: underline; }
+  .empty-note { color: #888; padding: 24px; text-align: center; }
+
   @media (prefers-color-scheme: dark) {
     body { background: #0d1117; color: #e6edf3; }
-    #bar, #preview-note { background: #161b22; border-color: #30363d; }
-    #bar input, button { background: #0d1117; color: #e6edf3; border-color: #30363d; }
+    #bar, #toolbar { background: #161b22; border-color: #30363d; }
+    input, button { background: #0d1117; color: #e6edf3; border-color: #30363d; }
     button:hover { background: #30363d; }
-    #status { color: #8b949e; }
+    label, #status, .badge { color: #8b949e; }
+    #status { border-color: #21262d; }
     #error { background: #3d1d1d; border-color: #f85149; color: #ffa198; }
-  }
-  @media (max-width: 500px) {
-    #bar { gap: 6px; padding: 6px; }
-    #bar input { min-width: 150px; }
-    button { padding: 5px 8px; }
+    ul.tree, ul.tree ul { border-color: #30363d; }
+    .file-row a { color: #58a6ff; }
+    .warn-badge { color: #d29922; }
   }
 </style>
 </head>
 <body>
   <div id="bar">
-    <input id="url" type="text" placeholder="https://example.com" autocomplete="url" spellcheck="false">
-    <button id="load" type="button">Load</button>
-    <button id="save" type="button" disabled>Scrape &amp; Save README.md</button>
+    <input id="url" type="text" value="https://jkdf2.net/JKBot/JKArchive/?dir=JKDF2%2FJKDF2" placeholder="https://jkdf2.net/JKBot/JKArchive/?dir=JKDF2%2FJKDF2" spellcheck="false">
+    <label>Depth <input id="depth" type="number" min="1" max="10" value="4"></label>
+    <label>Max dirs <input id="maxPages" type="number" min="10" max="500" value="150"></label>
+    <button id="crawl" type="button">Crawl Directory</button>
   </div>
+
+  <div id="toolbar">
+    <input id="filter" type="text" placeholder="Filter files or folders (e.g. .gob, .zip, .jkl, ISO)..." spellcheck="false">
+    <button id="expandAll" type="button">Expand All</button>
+    <button id="collapseAll" type="button">Collapse All</button>
+    <button id="dlMd" type="button">Save tree.md</button>
+    <button id="dlTxt" type="button">Save urls.txt</button>
+    <button id="dlJson" type="button">Save archive.json</button>
+  </div>
+
   <div id="status" role="status" aria-live="polite"></div>
   <div id="error" role="alert"></div>
-  <div id="preview-note">Preview is optional. Some websites block iframe embedding; Firecrawl can still scrape those websites.</div>
-  <iframe id="site" title="Website preview" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+  <div id="tree-wrap">
+    <div class="empty-note">Click <strong>Crawl Directory</strong> to index folders and files into a tree view.</div>
+  </div>
 
 <script>
 (() => {
   "use strict";
 
   const urlInput = document.getElementById("url");
-  const loadButton = document.getElementById("load");
-  const saveButton = document.getElementById("save");
-  const frame = document.getElementById("site");
-  const status = document.getElementById("status");
-  const error = document.getElementById("error");
+  const depthInput = document.getElementById("depth");
+  const maxPagesInput = document.getElementById("maxPages");
+  const crawlBtn = document.getElementById("crawl");
+  const toolbar = document.getElementById("toolbar");
+  const filterInput = document.getElementById("filter");
+  const expandAllBtn = document.getElementById("expandAll");
+  const collapseAllBtn = document.getElementById("collapseAll");
+  const dlMdBtn = document.getElementById("dlMd");
+  const dlTxtBtn = document.getElementById("dlTxt");
+  const dlJsonBtn = document.getElementById("dlJson");
+  const statusEl = document.getElementById("status");
+  const errorEl = document.getElementById("error");
+  const treeWrap = document.getElementById("tree-wrap");
 
-  let currentUrl = "";
+  let currentTree = null;
 
-  function setStatus(message) { status.textContent = message || ""; }
-  function showError(message) {
-    error.textContent = "⚠ " + message;
-    error.classList.add("show");
+  function setStatus(msg) { statusEl.textContent = msg || ""; }
+  function showError(msg) {
+    errorEl.textContent = "⚠ " + msg;
+    errorEl.classList.add("show");
   }
   function clearError() {
-    error.textContent = "";
-    error.classList.remove("show");
+    errorEl.textContent = "";
+    errorEl.classList.remove("show");
   }
 
-  function normalizeUrl(value) {
-    let valueToParse = value.trim();
-    if (!valueToParse) throw new Error("Enter a website URL first.");
-    if (!/^https?:\/\//i.test(valueToParse)) valueToParse = "https://" + valueToParse;
-    const parsed = new URL(valueToParse);
-    if (!["http:", "https:"].includes(parsed.protocol)) {
-      throw new Error("Only HTTP and HTTPS websites are supported.");
+  function downloadFile(content, filename, mime) {
+    const blob = new Blob([content], { type: mime });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  function countStats(node) {
+    let dirs = 0;
+    let files = node.files.length;
+    for (const d of node.dirs) {
+      dirs += 1;
+      const sub = countStats(d);
+      dirs += sub.dirs;
+      files += sub.files;
     }
-    return parsed.href;
+    return { dirs, files };
   }
 
-  // Keep the shareable URL in sync with the input without reloading the page.
-  function updateShareUrl(value) {
-    const pageUrl = new URL(window.location.href);
-    const trimmed = value.trim();
-    if (trimmed) pageUrl.searchParams.set("url", trimmed);
-    else pageUrl.searchParams.delete("url");
-    history.replaceState({}, "", pageUrl.pathname + pageUrl.search + pageUrl.hash);
+  function filterTree(node, query) {
+    if (!query) return node;
+    const q = query.toLowerCase();
+    const selfMatches = node.name.toLowerCase().includes(q);
+    const matchingFiles = selfMatches
+      ? node.files
+      : node.files.filter(f => f.name.toLowerCase().includes(q) || f.url.toLowerCase().includes(q));
+    const matchingDirs = node.dirs
+      .map(d => filterTree(d, selfMatches ? "" : query))
+      .filter(Boolean);
+
+    if (selfMatches || matchingFiles.length > 0 || matchingDirs.length > 0) {
+      return { ...node, dirs: matchingDirs, files: matchingFiles };
+    }
+    return null;
   }
 
-  urlInput.addEventListener("input", () => updateShareUrl(urlInput.value));
+  function renderNode(node, isRoot = false, autoOpen = false) {
+    const li = document.createElement("li");
+    li.className = "node";
 
-  function loadWebsite() {
+    const details = document.createElement("details");
+    if (isRoot || autoOpen) details.open = true;
+
+    const summary = document.createElement("summary");
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "dir-name";
+    nameSpan.textContent = "📁 " + node.name;
+    summary.appendChild(nameSpan);
+
+    const stats = countStats(node);
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = `(${stats.dirs} folders, ${stats.files} files)`;
+    summary.appendChild(badge);
+
+    if (node.truncated) {
+      const warn = document.createElement("span");
+      warn.className = "warn-badge";
+      warn.textContent = "[depth/page cap reached]";
+      summary.appendChild(warn);
+
+      const subBtn = document.createElement("button");
+      subBtn.type = "button";
+      subBtn.className = "mini";
+      subBtn.textContent = "Crawl from here";
+      subBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        urlInput.value = node.url;
+        runCrawl();
+      });
+      summary.appendChild(subBtn);
+    }
+
+    if (node.error) {
+      const errBadge = document.createElement("span");
+      errBadge.className = "warn-badge";
+      errBadge.textContent = `[error: ${node.error}]`;
+      summary.appendChild(errBadge);
+    }
+
+    details.appendChild(summary);
+
+    const ul = document.createElement("ul");
+    for (const dir of node.dirs) {
+      ul.appendChild(renderNode(dir, false, autoOpen));
+    }
+    for (const file of node.files) {
+      const fileLi = document.createElement("li");
+      fileLi.className = "node file-row";
+      const a = document.createElement("a");
+      a.href = file.url;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = "📄 " + file.name;
+      fileLi.appendChild(a);
+      ul.appendChild(fileLi);
+    }
+
+    details.appendChild(ul);
+    li.appendChild(details);
+    return li;
+  }
+
+  function renderTree() {
+    treeWrap.innerHTML = "";
+    if (!currentTree) return;
+    const q = filterInput.value.trim();
+    const filtered = filterTree(currentTree, q);
+    if (!filtered) {
+      treeWrap.innerHTML = '<div class="empty-note">No files or folders match your filter.</div>';
+      return;
+    }
+    const rootUl = document.createElement("ul");
+    rootUl.className = "tree";
+    rootUl.appendChild(renderNode(filtered, true, Boolean(q)));
+    treeWrap.appendChild(rootUl);
+  }
+
+  function treeToMarkdown(node, indent = "") {
+    let out = `${indent}- 📁 **[${node.name}](${node.url})**\n`;
+    for (const d of node.dirs) {
+      out += treeToMarkdown(d, indent + "  ");
+    }
+    for (const f of node.files) {
+      out += `${indent}  - [${f.name}](${f.url})\n`;
+    }
+    return out;
+  }
+
+  function collectUrls(node, acc = []) {
+    for (const f of node.files) acc.push(f.url);
+    for (const d of node.dirs) collectUrls(d, acc);
+    return acc;
+  }
+
+  async function runCrawl() {
     clearError();
-    let url;
-    try {
-      url = normalizeUrl(urlInput.value);
-    } catch (e) {
-      showError(e.message);
+    const targetUrl = urlInput.value.trim();
+    if (!targetUrl) {
+      showError("Enter a directory URL first.");
       return;
     }
 
-    currentUrl = url;
-    urlInput.value = url;
-    updateShareUrl(url);
-    saveButton.disabled = false;
-    setStatus("Website URL ready. Firecrawl will be used when you save the README.");
-    // This is only a visual preview. Scraping does not depend on iframe access.
-    frame.src = url;
-  }
-
-  loadButton.addEventListener("click", loadWebsite);
-  urlInput.addEventListener("keydown", event => {
-    if (event.key === "Enter") loadWebsite();
-  });
-
-  frame.addEventListener("load", () => {
-    if (currentUrl) {
-      setStatus("Preview request finished. If the site blocks embedding, use Scrape & Save anyway.");
-    }
-  });
-
-  function downloadMarkdown(markdown) {
-    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = "README.md";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-  }
-
-  async function scrapeWithFirecrawl(url) {
-    const response = await fetch("/api/markdown", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url })
-    });
-
-    let result;
-    try {
-      result = await response.json();
-    } catch (_) {
-      throw new Error("The scraping server returned an invalid response. Check that the /api/markdown function is deployed.");
-    }
-
-    if (!response.ok) {
-      throw new Error(result.error || ("Firecrawl request failed (HTTP " + response.status + ")."));
-    }
-    if (!result || typeof result.markdown !== "string" || !result.markdown.trim()) {
-      throw new Error("Firecrawl did not return any Markdown for this website.");
-    }
-    return result.markdown;
-  }
-
-  saveButton.addEventListener("click", async () => {
-    if (!currentUrl) {
-      loadWebsite();
-      if (!currentUrl) return;
-    }
-
-    clearError();
-    saveButton.disabled = true;
-    loadButton.disabled = true;
-    setStatus("Scraping website with Firecrawl…");
+    crawlBtn.disabled = true;
+    setStatus("Crawling directory tree…");
 
     try {
-      const markdown = await scrapeWithFirecrawl(currentUrl);
-      downloadMarkdown(markdown);
-      setStatus("README.md saved · " + markdown.length.toLocaleString() + " characters · source: Firecrawl");
-    } catch (e) {
-      showError(e.message || String(e));
+      const res = await fetch("/api/crawl", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: targetUrl,
+          maxDepth: Number(depthInput.value) || 4,
+          maxPages: Number(maxPagesInput.value) || 150
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+
+      currentTree = data.tree;
+      const stats = countStats(currentTree);
+      toolbar.classList.add("show");
+      renderTree();
+      setStatus(`Indexed ${stats.files.toLocaleString()} files across ${stats.dirs.toLocaleString()} subfolders (${data.pagesFetched} directory pages scanned).`);
+    } catch (err) {
+      showError(err.message || String(err));
       setStatus("");
     } finally {
-      saveButton.disabled = !currentUrl;
-      loadButton.disabled = false;
+      crawlBtn.disabled = false;
     }
+  }
+
+  crawlBtn.addEventListener("click", runCrawl);
+  urlInput.addEventListener("keydown", e => { if (e.key === "Enter") runCrawl(); });
+  filterInput.addEventListener("input", renderTree);
+
+  expandAllBtn.addEventListener("click", () => {
+    treeWrap.querySelectorAll("details").forEach(d => d.open = true);
+  });
+  collapseAllBtn.addEventListener("click", () => {
+    treeWrap.querySelectorAll("details").forEach((d, i) => { if (i > 0) d.open = false; });
   });
 
-  // Support direct links such as /?url=https%3A%2F%2Fexample.com
-  const initialUrl = new URLSearchParams(window.location.search).get("url");
-  if (initialUrl) {
-    urlInput.value = initialUrl;
-    loadWebsite();
-  }
+  dlMdBtn.addEventListener("click", () => {
+    if (!currentTree) return;
+    downloadFile("# Archive Tree\n\n" + treeToMarkdown(currentTree), "tree.md", "text/markdown;charset=utf-8");
+  });
+
+  dlTxtBtn.addEventListener("click", () => {
+    if (!currentTree) return;
+    const urls = collectUrls(currentTree);
+    downloadFile(urls.join("\n") + "\n", "urls.txt", "text/plain;charset=utf-8");
+  });
+
+  dlJsonBtn.addEventListener("click", () => {
+    if (!currentTree) return;
+    downloadFile(JSON.stringify(currentTree, null, 2), "archive.json", "application/json;charset=utf-8");
+  });
 })();
 </script>
 </body>
